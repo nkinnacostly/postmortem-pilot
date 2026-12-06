@@ -14,8 +14,8 @@ Turn a Jira incident into a blameless, evidence-cited postmortem in Confluence p
 
 ## Links
 - Demo video (YouTube, public, <5 min): **[FILL]**
-- Installation link: **[FILL: Developer console → Distribution → Sharing]**
-- Source code: **[FILL: GitHub repo URL]**
+- Installation link: in the developer console → Distribution (Sharing with anyone). Kept out of this public repo; paste it from there.
+- Source code: https://github.com/nkinnacostly/postmortem-pilot
 
 ---
 
