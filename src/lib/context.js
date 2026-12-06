@@ -10,13 +10,19 @@ const MAX_DESCRIPTION_CHARS = 6000;
 const MAX_COMMENTS = 80;
 const TRACKED_FIELDS = new Set(['status', 'priority', 'assignee', 'resolution', 'labels', 'Severity', 'severity', 'Fix Version', 'Component']);
 
+export const APP_COMMENT_MARKER = 'Draft postmortem published by Postmortem Pilot';
+export const FOLLOW_UP_LABEL = 'postmortem-follow-up';
+
 const clip = (s, n) => (s && s.length > n ? `${s.slice(0, n)}… [truncated]` : s || '');
 
 export function buildIncidentContext({ issue, comments = [], changelog = [], linkedDetails = {}, pullRequests = [], baseUrl = '' }) {
   const f = issue.fields || {};
   const description = clip(adfToText(f.description), MAX_DESCRIPTION_CHARS);
 
-  const commentItems = comments.slice(-MAX_COMMENTS).map((c, i) => ({
+  // Ignore what Postmortem Pilot itself wrote, so a regenerated draft does not cite its own output.
+  const ownComments = comments.filter((c) => adfToText(c.body).includes(APP_COMMENT_MARKER));
+  const humanComments = comments.filter((c) => !ownComments.includes(c));
+  const commentItems = humanComments.slice(-MAX_COMMENTS).map((c, i) => ({
     id: `C${i + 1}`,
     at: c.created,
     author: c.author?.displayName || 'Unknown',
@@ -58,7 +64,15 @@ export function buildIncidentContext({ issue, comments = [], changelog = [], lin
   events.sort((a, b) => new Date(a.at) - new Date(b.at));
   events.forEach((e, i) => { e.id = `E${i + 1}`; });
 
-  const linkedIssues = (f.issuelinks || []).map((link, i) => {
+  const followUpKeys = [];
+  const linkedIssues = (f.issuelinks || []).filter((link) => {
+    const other = link.outwardIssue || link.inwardIssue;
+    if ((linkedDetails[other?.key]?.labels || []).includes(FOLLOW_UP_LABEL)) {
+      followUpKeys.push(other.key);
+      return false;
+    }
+    return true;
+  }).map((link, i) => {
     const other = link.outwardIssue || link.inwardIssue;
     const relation = link.outwardIssue ? link.type?.outward : link.type?.inward;
     const extra = linkedDetails[other?.key] || {};
@@ -111,7 +125,8 @@ export function buildIncidentContext({ issue, comments = [], changelog = [], lin
     comments: commentItems,
     linkedIssues,
     codeChanges,
-    durationMinutes: endedAt ? Math.max(0, Math.round((new Date(endedAt) - new Date(startedAt)) / 60000)) : null,
+    workItemOpenMinutes: endedAt ? Math.max(0, Math.round((new Date(endedAt) - new Date(startedAt)) / 60000)) : null,
+    previousFollowUps: followUpKeys,
     stats: {
       comments: commentItems.length,
       historyEvents: historyEvents.length,
@@ -165,7 +180,7 @@ export function contextToPrompt(ctx) {
   lines.push(`INCIDENT ${i.key}: ${i.summary}`);
   lines.push(`Type: ${i.type} | Status: ${i.status} | Priority: ${i.priority} | Labels: ${i.labels.join(', ') || 'none'} | Components: ${i.components.join(', ') || 'none'}`);
   lines.push(`Reporter: ${i.reporter || 'unknown'} | Assignee: ${i.assignee || 'unassigned'}`);
-  lines.push(`Created: ${i.created} | Resolved: ${i.resolved || 'not resolved'}${ctx.durationMinutes != null ? ` | Duration: ${ctx.durationMinutes} min` : ''}`);
+  lines.push(`Created: ${i.created} | Resolved: ${i.resolved || 'not resolved'}${ctx.workItemOpenMinutes != null ? ` | Work item open for: ${ctx.workItemOpenMinutes} min (ticket bookkeeping, not necessarily the impact window)` : ''}`);
   lines.push('', '[D] DESCRIPTION:', i.description || '(empty)');
   lines.push('', 'TIMELINE EVENTS (from Jira history and comments):');
   ctx.events.forEach((e) => lines.push(`[${e.id}] ${e.at} — ${e.text}`));

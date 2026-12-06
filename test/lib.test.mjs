@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { adfToText, textToAdf } from '../src/lib/adf.js';
 import { buildIncidentContext, extractCodeRefs, evidenceIds, contextToPrompt } from '../src/lib/context.js';
-import { normalizeDraft, parseJsonObject, fallbackDraft, draftToMarkdown, buildMessages } from '../src/lib/draft.js';
+import { normalizeDraft, parseJsonObject, fallbackDraft, draftToMarkdown, buildMessages, unwrapCited } from '../src/lib/draft.js';
 import { draftToStorage, esc } from '../src/lib/storage-format.js';
 import { issue, comments, changelog } from './fixtures/incident.js';
 
@@ -22,7 +22,7 @@ test('adfToText flattens nested ADF and keeps links', () => {
 
 test('context assigns evidence ids, orders events and computes duration', () => {
   assert.equal(ctx.issue.key, 'OPS-42');
-  assert.equal(ctx.durationMinutes, 95);
+  assert.equal(ctx.workItemOpenMinutes, 95);
   assert.equal(ctx.comments.length, 4);
   assert.equal(ctx.events[0].kind, 'created');
   assert.equal(ctx.events.at(-1).kind, 'resolved');
@@ -66,7 +66,9 @@ test('normalizeDraft drops invented citations and clamps enums', () => {
     openQuestions: ['How many orders were lost?'],
   };
   const d = normalizeDraft(raw, ctx, { generator: 'forge-llm', model: 'm' });
-  assert.equal(d.severity, 'Unknown');
+  assert.equal(d.severity, 'SEV1', 'invalid severity falls back to the one inferred from priority');
+  assert.equal(d.meta.severityInferred, true);
+  assert.ok(d.openQuestions.some((q) => q.includes('inferred from the Jira priority')));
   assert.deepEqual(d.impact.sources, ['D']);
   assert.equal(d.rootCause.confidence, 'low');
   assert.equal(d.followUps.length, 1);
@@ -116,4 +118,29 @@ test('incident window is normalised from the model output', () => {
   const html = draftToStorage(d, ctx);
   assert.ok(html.includes('Impact started'));
   assert.ok(html.includes('37 min'));
+});
+
+test("the app's own comment and follow-up tickets are not treated as evidence", () => {
+  const own = { created: new Date().toISOString(), author: { displayName: 'Ada Obi' }, body: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: '📝 Draft postmortem published by Postmortem Pilot: x' }] }] } };
+  const withFollowUp = structuredClone(issue);
+  withFollowUp.fields.issuelinks.push({ type: { inward: 'relates to', outward: 'relates to' }, inwardIssue: { key: 'PLAT-99', fields: { summary: 'Add alert', status: { name: 'To Do' }, issuetype: { name: 'Task' } } } });
+  const c = buildIncidentContext({ issue: withFollowUp, comments: [...comments, own], changelog, linkedDetails: { 'PLAT-99': { labels: ['postmortem-follow-up'] } } });
+  assert.equal(c.comments.length, 4);
+  assert.equal(c.linkedIssues.length, 1);
+  assert.deepEqual(c.previousFollowUps, ['PLAT-99']);
+});
+
+test('nested fields returned as JSON strings are recovered', () => {
+  const d = normalizeDraft({
+    severity: 'SEV2',
+    detection: { text: '{"text": "Alert fired at 09:06" "sources": ["C1", "E1"]}', sources: [] },
+    resolution: '{"text":"Rolled back","sources":["C3"]}',
+  }, ctx);
+  assert.equal(d.detection.text, 'Alert fired at 09:06');
+  assert.deepEqual(d.detection.sources, ['C1', 'E1']);
+  assert.equal(d.resolution.text, 'Rolled back');
+  assert.deepEqual(d.resolution.sources, ['C3']);
+  assert.equal(d.severity, 'SEV2');
+  assert.equal(d.meta.severityInferred, false);
+  assert.equal(unwrapCited('plain text'), 'plain text');
 });

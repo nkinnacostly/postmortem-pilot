@@ -69,7 +69,7 @@ export async function getChangelog(issueKey) {
 }
 
 /** Fetch descriptions of up to `max` linked work items (best effort). */
-export async function getLinkedDetails(issue, max = 8) {
+export async function getLinkedDetails(issue, max = 15) {
   const keys = (issue.fields?.issuelinks || [])
     .map((l) => (l.outwardIssue || l.inwardIssue)?.key)
     .filter(Boolean)
@@ -77,9 +77,9 @@ export async function getLinkedDetails(issue, max = 8) {
   const out = {};
   await Promise.all(keys.map(async (key) => {
     try {
-      const params = new URLSearchParams({ fields: 'description' });
+      const params = new URLSearchParams({ fields: 'description,labels' });
       const res = await jira(route`/rest/api/3/issue/${key}?${params}`);
-      out[key] = { description: res?.fields?.description };
+      out[key] = { description: res?.fields?.description, labels: res?.fields?.labels || [] };
     } catch {
       // The user may not have access to every linked item; skip it.
     }

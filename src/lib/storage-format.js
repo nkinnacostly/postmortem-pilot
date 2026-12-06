@@ -65,7 +65,7 @@ export function draftToStorage(draft, ctx, opts = {}) {
   } else {
     parts.push(`<tr><th>Started</th><td>${fmtTime(i.created)} UTC <em>(work item created)</em></td></tr>`);
     parts.push(`<tr><th>Resolved</th><td>${i.resolved ? `${fmtTime(i.resolved)} UTC <em>(work item resolved)</em>` : 'Not resolved'}</td></tr>`);
-    parts.push(`<tr><th>Duration</th><td>${esc(fmtDuration(ctx.durationMinutes))}</td></tr>`);
+    parts.push(`<tr><th>Duration</th><td>${esc(fmtDuration(ctx.workItemOpenMinutes))}</td></tr>`);
   }
   parts.push(`<tr><th>Incident owner</th><td>${esc(i.assignee || 'Unassigned')}</td></tr>`);
   parts.push('</tbody></table>');

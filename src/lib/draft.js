@@ -34,6 +34,54 @@ const SCHEMA_HINT = `Return JSON with exactly this shape:
   "openQuestions": [string]
 }`;
 
+const cited = (extra = {}) => ({
+  type: 'object',
+  properties: { text: { type: 'string' }, sources: { type: 'array', items: { type: 'string' } }, ...extra },
+  required: ['text', 'sources'],
+});
+
+/** JSON Schema for the draft, used with LLM tool calling for reliable structured output. */
+export const DRAFT_SCHEMA = {
+  type: 'object',
+  properties: {
+    title: { type: 'string' },
+    severity: { type: 'string', enum: ['SEV1', 'SEV2', 'SEV3', 'SEV4', 'Unknown'] },
+    window: {
+      type: 'object',
+      properties: { start: { type: ['string', 'null'] }, end: { type: ['string', 'null'] }, sources: { type: 'array', items: { type: 'string' } } },
+    },
+    summary: { type: 'string' },
+    impact: cited(),
+    timeline: {
+      type: 'array',
+      items: { type: 'object', properties: { at: { type: 'string' }, event: { type: 'string' }, sources: { type: 'array', items: { type: 'string' } } }, required: ['at', 'event', 'sources'] },
+    },
+    rootCause: cited({ confidence: { type: 'string', enum: ['high', 'medium', 'low'] } }),
+    contributingFactors: { type: 'array', items: cited() },
+    detection: cited(),
+    resolution: cited(),
+    wentWell: { type: 'array', items: cited() },
+    wentPoorly: { type: 'array', items: cited() },
+    lucky: { type: 'array', items: cited() },
+    followUps: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          summary: { type: 'string' },
+          description: { type: 'string' },
+          priority: { type: 'string', enum: ['Highest', 'High', 'Medium', 'Low'] },
+          category: { type: 'string', enum: ['prevent', 'detect', 'mitigate', 'process'] },
+          sources: { type: 'array', items: { type: 'string' } },
+        },
+        required: ['summary', 'description', 'priority', 'category', 'sources'],
+      },
+    },
+    openQuestions: { type: 'array', items: { type: 'string' } },
+  },
+  required: ['title', 'severity', 'summary', 'impact', 'timeline', 'rootCause', 'detection', 'resolution', 'wentWell', 'wentPoorly', 'followUps', 'openQuestions'],
+};
+
 export function buildMessages(ctx) {
   return [
     { role: 'system', content: SYSTEM_PROMPT },
@@ -62,6 +110,42 @@ const CONFIDENCE = ['high', 'medium', 'low'];
 const str = (v, max = 4000) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 const pick = (v, allowed, dflt) => (allowed.includes(v) ? v : dflt);
 
+/** Map a Jira priority name to a severity (used only when the model gives none). */
+export function severityFromPriority(priority) {
+  if (!priority) return 'Unknown';
+  if (/highest|blocker|critical/i.test(priority)) return 'SEV1';
+  if (/high|major/i.test(priority)) return 'SEV2';
+  if (/medium|normal/i.test(priority)) return 'SEV3';
+  if (/low|minor|trivial/i.test(priority)) return 'SEV4';
+  return 'Unknown';
+}
+
+/**
+ * Some models return a nested {text, sources} object as a JSON string, at
+ * times malformed. Recover the object, or the text and sources inside it.
+ */
+export function unwrapCited(o) {
+  const salvage = (s) => {
+    const t = s.trim();
+    if (!t.startsWith('{')) return null;
+    try { return JSON.parse(t); } catch { /* malformed: pull the fields out */ }
+    const m = t.match(/"text"\s*:\s*"((?:[^"\\]|\\.)*)"/);
+    if (!m) return null;
+    let text;
+    try { text = JSON.parse(`"${m[1]}"`); } catch { text = m[1]; }
+    const list = t.match(/"sources"\s*:\s*\[([^\]]*)\]/)?.[1] || '';
+    return { text, sources: [...list.matchAll(/"([^"]+)"/g)].map((x) => x[1]) };
+  };
+  if (typeof o === 'string') return salvage(o) || o;
+  if (o && typeof o.text === 'string') {
+    const inner = salvage(o.text);
+    if (inner && typeof inner.text === 'string') {
+      return { ...o, ...inner, sources: [...(Array.isArray(o.sources) ? o.sources : []), ...(Array.isArray(inner.sources) ? inner.sources : [])] };
+    }
+  }
+  return o;
+}
+
 /**
  * Normalise a raw draft object: enforce types, clamp sizes and drop any
  * citation that does not exist in the incident record.
@@ -76,12 +160,25 @@ export function normalizeDraft(raw, ctx, meta = {}) {
     if (out.length) cited += 1;
     return out;
   };
-  const item = (o) => ({ text: str(o?.text ?? o), sources: src(o?.sources) });
+  const item = (o) => {
+    const v = unwrapCited(o);
+    return { text: str(v?.text ?? v), sources: src(v?.sources) };
+  };
   const list = (arr, max = 10) => (Array.isArray(arr) ? arr.slice(0, max).map(item).filter((x) => x.text) : []);
+
+  const openQuestions = (Array.isArray(raw.openQuestions) ? raw.openQuestions : []).map((q) => str(q, 400)).filter(Boolean).slice(0, 10);
+  let severity = pick(raw.severity, SEVERITIES, 'Unknown');
+  let severityInferred = false;
+  if (severity === 'Unknown' && severityFromPriority(ctx.issue.priority) !== 'Unknown') {
+    severity = severityFromPriority(ctx.issue.priority);
+    severityInferred = true;
+    openQuestions.push(`Severity ${severity} was inferred from the Jira priority "${ctx.issue.priority}". Is that right?`);
+  }
+  const rootCause = unwrapCited(raw.rootCause);
 
   const draft = {
     title: str(raw.title, 200) || `Postmortem: ${ctx.issue.summary}`.slice(0, 200),
-    severity: pick(raw.severity, SEVERITIES, 'Unknown'),
+    severity,
     window: normalizeWindow(raw.window, src),
     summary: str(raw.summary, 1500),
     impact: item(raw.impact),
@@ -90,7 +187,7 @@ export function normalizeDraft(raw, ctx, meta = {}) {
       event: str(t?.event, 500),
       sources: src(t?.sources),
     })).filter((t) => t.event),
-    rootCause: { ...item(raw.rootCause), confidence: pick(raw.rootCause?.confidence, CONFIDENCE, 'low') },
+    rootCause: { ...item(rootCause), confidence: pick(rootCause?.confidence, CONFIDENCE, 'low') },
     contributingFactors: list(raw.contributingFactors),
     detection: item(raw.detection),
     resolution: item(raw.resolution),
@@ -104,7 +201,7 @@ export function normalizeDraft(raw, ctx, meta = {}) {
       category: pick(f?.category, CATEGORIES, 'prevent'),
       sources: src(f?.sources),
     })).filter((f) => f.summary),
-    openQuestions: (Array.isArray(raw.openQuestions) ? raw.openQuestions : []).map((q) => str(q, 400)).filter(Boolean).slice(0, 10),
+    openQuestions,
   };
   draft.timeline.sort((a, b) => (Date.parse(a.at) || 0) - (Date.parse(b.at) || 0));
   draft.meta = {
@@ -114,6 +211,7 @@ export function normalizeDraft(raw, ctx, meta = {}) {
     model: meta.model || null,
     usage: meta.usage || null,
     evidence: { statements, cited },
+    severityInferred,
     contextStats: ctx.stats,
   };
   return draft;
@@ -141,10 +239,9 @@ export function fallbackDraft(ctx, reason) {
   const i = ctx.issue;
   const timeline = ctx.events.filter((e) => e.kind !== 'comment' || ctx.events.length < 20).slice(0, 20)
     .map((e) => ({ at: e.at, event: e.text, sources: [e.id] }));
-  const sev = /highest|blocker|critical/i.test(i.priority) ? 'SEV1' : /high/i.test(i.priority) ? 'SEV2' : i.priority ? 'SEV3' : 'Unknown';
   const raw = {
     title: `Postmortem: ${i.summary}`,
-    severity: sev,
+    severity: 'Unknown', // filled in from priority by normalizeDraft, with a question to confirm
     summary: `${i.key} "${i.summary}" was opened ${i.created}${i.resolved ? ` and resolved ${i.resolved}` : ' and is not yet resolved'}. This draft was assembled from the Jira record without AI analysis; fill in the narrative sections with the team.`,
     impact: { text: 'Impact not yet described. Confirm affected users, services and duration.', sources: ['D'] },
     timeline,
