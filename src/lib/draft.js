@@ -11,12 +11,15 @@ Rules:
 - If something is unknown (for example customer impact or the exact root cause), say so plainly and add a question to "openQuestions" instead of guessing.
 - Blameless language: describe systems and decisions, not individual fault.
 - Follow-up actions must be specific, testable and owned by a team, and each must tie back to a cause or a gap in detection/response.
+- Responders often type the real incident times into comments. Prefer those times for the timeline and the incident window over when the Jira ticket was created or closed, and do not critique Jira bookkeeping.
+- Severity: use an explicit severity if the record states one. Otherwise infer it from priority and impact (Highest/Blocker = SEV1, High = SEV2, Medium = SEV3, Low = SEV4) and add an open question asking the team to confirm it.
 - Respond with a single JSON object and nothing else.`;
 
 const SCHEMA_HINT = `Return JSON with exactly this shape:
 {
   "title": string,                       // "Postmortem: <short incident name>"
   "severity": "SEV1"|"SEV2"|"SEV3"|"SEV4"|"Unknown",
+  "window": {"start": ISO-8601 string|null, "end": ISO-8601 string|null, "sources": [string]},   // when customer impact started and ended, from the evidence
   "summary": string,                     // 2-4 sentences
   "impact": {"text": string, "sources": [string]},
   "timeline": [{"at": ISO-8601 string, "event": string, "sources": [string]}],   // 4-15 key moments, chronological
@@ -79,6 +82,7 @@ export function normalizeDraft(raw, ctx, meta = {}) {
   const draft = {
     title: str(raw.title, 200) || `Postmortem: ${ctx.issue.summary}`.slice(0, 200),
     severity: pick(raw.severity, SEVERITIES, 'Unknown'),
+    window: normalizeWindow(raw.window, src),
     summary: str(raw.summary, 1500),
     impact: item(raw.impact),
     timeline: (Array.isArray(raw.timeline) ? raw.timeline : []).slice(0, 25).map((t) => ({
@@ -113,6 +117,20 @@ export function normalizeDraft(raw, ctx, meta = {}) {
     contextStats: ctx.stats,
   };
   return draft;
+}
+
+function normalizeWindow(w, src) {
+  const iso = (v) => (typeof v === 'string' && !Number.isNaN(Date.parse(v)) ? new Date(v).toISOString() : null);
+  const start = iso(w?.start);
+  let end = iso(w?.end);
+  if (start && end && Date.parse(end) < Date.parse(start)) end = null;
+  if (!start && !end) return null;
+  return {
+    start,
+    end,
+    durationMinutes: start && end ? Math.round((Date.parse(end) - Date.parse(start)) / 60000) : null,
+    sources: src(w?.sources),
+  };
 }
 
 /**

@@ -12,11 +12,13 @@ const PR_QUERY = `query postmortemPilot_linkedPullRequests($id: ID!) {
         __typename
         ... on ExternalPullRequest {
           id
+          displayId
           displayName
+          title
           url
           status
-          lastUpdate
-          author { displayName }
+          lastUpdatedAt
+          author { name }
         }
       }
     }
@@ -51,11 +53,11 @@ export async function getLinkedPullRequests(cloudId, issueId) {
     const edges = data?.jiraWorkItemLinkedExternalPullRequests?.edges || [];
     return {
       pullRequests: edges.map((e) => e.node).filter(Boolean).map((n) => ({
-        title: n.displayName || n.title || 'Pull request',
+        title: [n.displayId ? `#${n.displayId}` : '', n.title || n.displayName || 'Pull request'].filter(Boolean).join(' '),
         url: n.url || '',
         status: n.status || '',
-        author: n.author?.displayName || '',
-        updated: n.lastUpdate || '',
+        author: n.author?.name || '',
+        updated: n.lastUpdatedAt || '',
         kind: 'pull request',
       })),
       note: 'ok',

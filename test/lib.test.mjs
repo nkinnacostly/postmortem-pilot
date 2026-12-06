@@ -107,3 +107,13 @@ test('markdown rendering includes sections and citations', () => {
   assert.match(md, /## Timeline \(UTC\)/);
   assert.match(md, /_\[E1\]_/);
 });
+
+test('incident window is normalised from the model output', () => {
+  const d = normalizeDraft({ window: { start: '2026-11-18T09:04:00Z', end: '2026-11-18T09:41:00Z', sources: ['C1', 'C4', 'Z9'] } }, ctx);
+  assert.equal(d.window.durationMinutes, 37);
+  assert.deepEqual(d.window.sources, ['C1', 'C4']);
+  assert.equal(normalizeDraft({ window: { start: 'garbage' } }, ctx).window, null);
+  const html = draftToStorage(d, ctx);
+  assert.ok(html.includes('Impact started'));
+  assert.ok(html.includes('37 min'));
+});

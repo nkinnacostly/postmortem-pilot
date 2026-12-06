@@ -190,6 +190,9 @@ function App() {
             <Inline space="space.100" alignBlock="center"><Spinner size="small" /><Strong>Drafting the postmortem…</Strong></Inline>
             {stats && <Text>Read {stats.comments} comments, {stats.historyEvents} history events, {stats.linkedIssues} linked work items and {stats.codeChanges} code changes{stats.codeChangesFromGraph ? ` (${stats.codeChangesFromGraph} from Teamwork Graph)` : ''}.</Text>}
             <Text size="small" color="color.text.subtlest">This usually takes 20–60 seconds. You can leave this page; the draft will be here when you return.</Text>
+            {state.job && state.job.startedAt && Date.now() - Date.parse(state.job.startedAt) > 90 * 1000 && (
+              <Inline><LoadingButton appearance="subtle" spacing="compact" isLoading={busy === 'generate'} onClick={generate}>Taking too long? Start over</LoadingButton></Inline>
+            )}
           </Stack>
         </Box>
       )}
@@ -209,6 +212,9 @@ function App() {
               </Lozenge>
               {draft.meta.evidence && <Text size="small">{draft.meta.evidence.cited}/{draft.meta.evidence.statements} statements cite evidence</Text>}
               {draft.meta.editedAt && <Lozenge>edited</Lozenge>}
+              {draft.window && draft.window.durationMinutes != null && (
+                <Text size="small">Impact {fmt(draft.window.start).slice(11, 16)}–{fmt(draft.window.end).slice(11, 16)} UTC ({draft.window.durationMinutes} min)</Text>
+              )}
             </Inline>
           </Stack>
 

@@ -14,7 +14,10 @@ const queue = new Queue({ key: DRAFT_QUEUE });
 const resolver = new Resolver();
 
 const issueKeyFrom = (req) => assertIssueKey(req.payload?.issueKey || req.context?.extension?.issue?.key);
-const fail = (e) => ({ error: e.message || String(e), status: e.status || 500 });
+const fail = (e) => {
+  console.error('[resolver]', e?.status || '', e?.message, e?.stack?.split('\n').slice(0, 4).join(' | '));
+  return { error: e.message || String(e), status: e.status || 500 };
+};
 
 resolver.define('getState', async (req) => {
   try {
@@ -39,7 +42,12 @@ resolver.define('startDraft', async (req) => {
     const k = storeKeys(issueKey, accountId);
     await kvs.set(k.ctx, ctx);
     await kvs.set(k.job, { status: 'queued', startedAt: new Date().toISOString(), stats: ctx.stats });
-    await queue.push({ body: { issueKey, accountId } });
+    try {
+      await queue.push({ body: { issueKey, accountId } });
+    } catch (e) {
+      await kvs.set(k.job, { status: 'failed', error: `Could not queue the draft job: ${e.message}`, startedAt: new Date().toISOString() });
+      throw e;
+    }
     return { status: 'queued', stats: ctx.stats, sources: ctx.sources };
   } catch (e) {
     return fail(e);
@@ -120,9 +128,8 @@ resolver.define('publish', async (req) => {
 export const handler = resolver.getDefinitions();
 
 // ---- Async event consumer: runs the LLM (up to 5 minutes) ------------------
-const consumer = new Resolver();
-consumer.define('generate-draft', async ({ payload }) => {
-  const { issueKey, accountId } = payload || {};
+export async function consumerHandler(event) {
+  const { issueKey, accountId } = event?.body || event?.payload || {};
   const k = storeKeys(issueKey, accountId);
   const job = (await kvs.get(k.job)) || {};
   try {
@@ -133,8 +140,7 @@ consumer.define('generate-draft', async ({ payload }) => {
     await kvs.set(k.draft, draft);
     await kvs.set(k.job, { ...job, status: 'done', finishedAt: new Date().toISOString(), generator: draft.meta.generator, model: draft.meta.model });
   } catch (e) {
-    console.error('[consumer] draft generation failed', e);
+    console.error('[consumer] draft generation failed', e?.message, e?.stack);
     await kvs.set(k.job, { ...job, status: 'failed', error: e.message, finishedAt: new Date().toISOString() });
   }
-});
-export const consumerHandler = consumer.getDefinitions();
+}

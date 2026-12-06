@@ -57,9 +57,16 @@ export function draftToStorage(draft, ctx, opts = {}) {
   parts.push(`<tr><th>Incident</th><td>${issueLink} — ${esc(i.summary)}</td></tr>`);
   parts.push(`<tr><th>Severity</th><td>${status(draft.severity, SEV_COLOUR[draft.severity] || 'Grey')}</td></tr>`);
   parts.push(`<tr><th>Postmortem status</th><td>${status('Draft', 'Yellow')}</td></tr>`);
-  parts.push(`<tr><th>Started</th><td>${fmtTime(i.created)} UTC</td></tr>`);
-  parts.push(`<tr><th>Resolved</th><td>${i.resolved ? `${fmtTime(i.resolved)} UTC` : 'Not resolved'}</td></tr>`);
-  parts.push(`<tr><th>Duration</th><td>${esc(fmtDuration(ctx.durationMinutes))}</td></tr>`);
+  const w = draft.window;
+  if (w && (w.start || w.end)) {
+    parts.push(`<tr><th>Impact started</th><td>${w.start ? `${fmtTime(w.start)} UTC` : 'Unknown'}${cite(w.sources)}</td></tr>`);
+    parts.push(`<tr><th>Impact ended</th><td>${w.end ? `${fmtTime(w.end)} UTC` : 'Unknown'}</td></tr>`);
+    parts.push(`<tr><th>Duration of impact</th><td>${esc(fmtDuration(w.durationMinutes))}</td></tr>`);
+  } else {
+    parts.push(`<tr><th>Started</th><td>${fmtTime(i.created)} UTC <em>(work item created)</em></td></tr>`);
+    parts.push(`<tr><th>Resolved</th><td>${i.resolved ? `${fmtTime(i.resolved)} UTC <em>(work item resolved)</em>` : 'Not resolved'}</td></tr>`);
+    parts.push(`<tr><th>Duration</th><td>${esc(fmtDuration(ctx.durationMinutes))}</td></tr>`);
+  }
   parts.push(`<tr><th>Incident owner</th><td>${esc(i.assignee || 'Unassigned')}</td></tr>`);
   parts.push('</tbody></table>');
 
@@ -68,7 +75,7 @@ export function draftToStorage(draft, ctx, opts = {}) {
 
   parts.push('<h2>Timeline (UTC)</h2>');
   if (draft.timeline.length) {
-    parts.push('<table><tbody><tr><th>Time</th><th>Event</th><th>Evidence</th></tr>');
+    parts.push('<table data-layout="wide"><colgroup><col style="width: 160.0px;" /><col style="width: 580.0px;" /><col style="width: 130.0px;" /></colgroup><tbody><tr><th>Time (UTC)</th><th>Event</th><th>Evidence</th></tr>');
     draft.timeline.forEach((t) => parts.push(`<tr><td>${fmtTime(t.at)}</td><td>${esc(t.event)}</td><td>${esc(t.sources.join(', '))}</td></tr>`));
     parts.push('</tbody></table>');
   } else {
@@ -86,7 +93,7 @@ export function draftToStorage(draft, ctx, opts = {}) {
 
   parts.push('<h2>Follow-up actions</h2>');
   if (draft.followUps.length || tickets.length) {
-    parts.push('<table><tbody><tr><th>Action</th><th>Priority</th><th>Type</th><th>Ticket</th></tr>');
+    parts.push('<table data-layout="wide"><colgroup><col style="width: 560.0px;" /><col style="width: 100.0px;" /><col style="width: 100.0px;" /><col style="width: 110.0px;" /></colgroup><tbody><tr><th>Action</th><th>Priority</th><th>Type</th><th>Ticket</th></tr>');
     draft.followUps.forEach((f) => {
       const t = tickets.find((x) => x.summary === f.summary);
       const ticketCell = t ? `<a href="${esc(t.url)}">${esc(t.key)}</a>` : '<em>not created</em>';

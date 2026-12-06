@@ -11,9 +11,7 @@ modules:
   consumer:
     - key: postmortem-draft-consumer
       queue: postmortem-drafts
-      resolver:
-        function: draft-consumer
-        method: generate-draft
+      function: draft-consumer
 
   llm:
     - key: postmortem-llm
