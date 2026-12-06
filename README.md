@@ -40,7 +40,7 @@ Jira issue panel (UI Kit)                   External AI agent (Claude, Cursor, R
 |---|---|
 | Issue panel | `jira:issuePanel`, UI Kit (`render: native`) |
 | Long AI calls | Async events (`consumer` + `@forge/events` Queue), 300 s timeout, panel polls |
-| AI | Forge LLM (`llm` module, `@forge/llm`): Claude Sonnet for the panel, Claude Haiku for synchronous MCP calls, with a fallback model and a non-AI template draft if the LLM is unavailable |
+| AI | Forge LLM (`llm` module, `@forge/llm`): Claude Sonnet 5.5 for the panel, Claude Haiku 5.5 for synchronous MCP calls. The draft comes back through a tool call with a JSON Schema, with a plain-JSON retry, a second model and a non-AI template draft as fallbacks |
 | MCP | `rovo:mcp` module + 6 `action` modules |
 | Code context | Teamwork Graph curated query `jiraWorkItemLinkedExternalPullRequests` |
 | Confluence | Multiple-app compatibility (Jira required, Confluence optional), REST v2 `POST /wiki/api/v2/pages` |
@@ -61,7 +61,7 @@ Jira issue panel (UI Kit)                   External AI agent (Claude, Cursor, R
 
 - Every Jira, Confluence and Teamwork Graph call runs **as the current user** (`asUser()`), so the app never shows or changes anything the user could not already see or change.
 - Drafts are stored **per user** in Forge KVS. A draft built from comments only you can see is never shown to someone else.
-- Incident data is processed by **Forge LLM on Atlassian's platform**. No external egress and no third-party API keys.
+- Incident data is processed by **Forge LLM on Atlassian's platform**. No external egress and no third-party API keys. `forge deploy` reports the app as eligible for the Runs on Atlassian program.
 - The write tools (`publish-postmortem`, `create-follow-up-ticket`) are declared as `CREATE` actions, and the skill tells agents to confirm with the user first.
 
 ## Install (judges)
@@ -75,12 +75,12 @@ Jira issue panel (UI Kit)                   External AI agent (Claude, Cursor, R
 
 ### Try the MCP tools
 
-1. As a site admin, go to **admin.atlassian.com → Apps → Sites → your site → Connected apps → Postmortem Pilot → Tools** and allow external AI tools.
+1. As a site admin, go to **admin.atlassian.com → your site → Connected apps → Postmortem Pilot → Tools** and turn on **Expose tools to MCP-compatible apps**.
 2. In Claude Code:
    ```bash
-   claude mcp add --transport http postmortem-pilot https://mcp.atlassian.com/forge/<APP_ID>
+   claude mcp add --transport http postmortem-pilot https://mcp.atlassian.com/forge/e46b6ca8-0d11-48aa-a347-eb02017384f5
    ```
-   Run `/mcp` to sign in, then ask: *"Find incidents that still need a postmortem and draft one for the latest."*
+   Run `/mcp` to sign in, then ask: *"Find incidents that still need a postmortem and draft one for the latest."* On a development install, tool names carry the environment as a suffix (for example `draft-postmortem_development`).
 3. Optionally copy `skills/postmortem-pilot/` into your agent's skills folder (for Claude Code, `~/.claude/skills/`).
 
 ### Seed a demo incident
@@ -98,6 +98,7 @@ forge login
 forge register           # once, creates your own app id
 forge deploy
 forge install --site <your-site>.atlassian.net --product jira
+forge install --site <your-site>.atlassian.net --product confluence   # needed to publish pages
 ```
 
 Requires Node.js 22 or 24 (the Forge CLI's supported versions) and `@forge/cli` 16.
@@ -106,6 +107,8 @@ Requires Node.js 22 or 24 (the Forge CLI's supported versions) and `@forge/cli` 
 
 - Timeline accuracy depends on what is in Jira. Times mentioned only in comment text are interpreted by the model, and they are cited so reviewers can check them.
 - Teamwork Graph and `rovo:mcp` are Forge **Preview** features.
+- The Teamwork Graph pull-request query was tested on a site with no development tool connected, so it returned no PRs there. The demo's code changes come from PR and commit links in comments.
+- If the Jira priority is the only severity signal, the severity is inferred from it and the draft asks the team to confirm.
 - Comments are capped at the latest 80 and the history at 300 entries per incident.
 - Not yet published on the Atlassian Marketplace.
 

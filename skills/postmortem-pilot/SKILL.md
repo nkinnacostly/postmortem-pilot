@@ -47,7 +47,8 @@ Atlassian MCP server). Its tools run with the user's own Jira and Confluence per
 
 ## Connect
 
-- Claude Code: `claude mcp add --transport http postmortem-pilot https://mcp.atlassian.com/forge/<APP_ID>`
+- Claude Code: `claude mcp add --transport http postmortem-pilot https://mcp.atlassian.com/forge/e46b6ca8-0d11-48aa-a347-eb02017384f5`
   then run `/mcp` to sign in with your Atlassian account.
-- A site admin must first allow external AI tools for the app under
-  **Admin → Apps → Sites → your site → Connected apps → Postmortem Pilot → Tools**.
+- A site admin must first go to
+  **admin.atlassian.com → your site → Connected apps → Postmortem Pilot → Tools** and turn on **Expose tools to MCP-compatible apps**.
+- On a development install, tool names carry the environment as a suffix (for example `draft-postmortem_development`).

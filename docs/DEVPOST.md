@@ -37,7 +37,7 @@ Postmortem Pilot reads an incident in Jira and drafts the postmortem for you.
 ### How we built it
 - **Forge UI Kit** `jira:issuePanel` for the review experience.
 - **Async events**: the resolver collects context and queues a job. A consumer with a 300-second timeout runs the LLM, and the panel polls for the result. This keeps the 25-second resolver limit out of the way.
-- **Forge LLM** (`@forge/llm`): Claude Sonnet for the panel, Claude Haiku for synchronous MCP calls, a second model as fallback and a deterministic template draft if AI is unavailable. Incident data stays on Atlassian's platform.
+- **Forge LLM** (`@forge/llm`): Claude Sonnet 5.5 for the panel, Claude Haiku 5.5 for synchronous MCP calls. The model returns the draft through a tool call with a JSON Schema. A plain-JSON retry, a second model and a deterministic template draft are the fallbacks. Incident data stays on Atlassian's platform.
 - **Teamwork Graph** curated query `jiraWorkItemLinkedExternalPullRequests` with `requestTeamworkGraph` (asUser).
 - **Multiple-app compatibility** (Jira required, Confluence optional) and Confluence REST v2 to create the page in storage format.
 - **rovo:mcp** with six `action` modules sharing the same service layer as the panel.
@@ -49,14 +49,19 @@ Postmortem Pilot reads an incident in Jira and drafts the postmortem for you.
 - **Time limits.** Drafting can take longer than a resolver is allowed to run, so generation moved to an async-event consumer with polling and stale-job recovery.
 - **One app across two products.** Publishing to Confluence from a Jira panel meant using Forge's multiple-app compatibility and handling the case where Confluence isn't connected.
 - **MCP tool inputs are primitive types.** Agents pass an edited draft back to `publish-postmortem` as a JSON string, which the app validates and normalises.
+- **Valid JSON from a fast model.** MCP calls are synchronous, so they use Claude Haiku, which sometimes returned malformed JSON. We switched to Forge LLM tool calling with a JSON Schema and added a retry and field recovery.
+- **The app citing itself.** After a publish, a regenerated draft cited the app's own comment and follow-up tickets as evidence. The app now leaves its own output out of the evidence.
 
 ### Accomplishments that we're proud of
 - The full loop from incident to postmortem page to tracked follow-ups to links back to the incident, in one click or one agent conversation.
-- Every sentence in the draft cites its evidence.
+- Every sentence in the draft cites its evidence. On our demo incident, 29 of 29 statements cited evidence.
 - The same workflow powers both the in-product UI and the MCP tools.
 
 ### What we learned
-**[FILL after testing: e.g., what surprised you about rovo:mcp or Teamwork Graph on a dev site]**
+- `rovo:mcp` tools only reach MCP clients after a site admin turns on **Expose tools to MCP-compatible apps** for the app, and on a development install the tool names carry an environment suffix such as `_development`.
+- Teamwork Graph curated queries are strongly typed, so we introspected the schema to get the pull-request fields right. Linked PRs only exist when a development tool is connected, so we also read PR and commit links from comments.
+- Responders type the real incident times into comments. Ticket created and resolved times are bookkeeping, so the draft takes the impact window from the comments and cites them.
+- Structured output through tool calling was far more reliable than asking for JSON in text.
 
 ### What's next for Postmortem Pilot
 - Publish to the Atlassian Marketplace.
@@ -75,7 +80,7 @@ forge, atlassian-forge, ui-kit, forge-llm, rovo-mcp, teamwork-graph, jira, confl
 Postmortem Pilot is a Forge app (manifest, Forge runtime nodejs24.x). It uses a Jira issue panel (UI Kit), Forge resolvers, async events, Forge LLM, Forge KVS and the `rovo:mcp` and `action` modules. It integrates Jira (read incident, create and link work items, comments, remote links, issue properties), Confluence (create pages through multiple-app compatibility) and the Teamwork Graph (linked pull requests).
 
 ### Bonus: Best app with Atlassian MCP
-The app declares a `rovo:mcp` module exposing six tools through the Atlassian MCP server at `https://mcp.atlassian.com/forge/<appId>`: `find-incidents`, `get-incident-context`, `draft-postmortem`, `list-confluence-spaces`, `publish-postmortem` and `create-follow-up-ticket`. They run with the calling user's permissions. Read tools use `GET`; the two tools that change data use `CREATE`. The repo includes an open-source `skills/postmortem-pilot/SKILL.md` that users add to third-party agents such as Claude Code. It defines the workflow (find → gather evidence → draft → review → publish), requires citations, keeps the language blameless and makes the agent confirm before any write. In the demo, Claude Code finds an incident that still needs a postmortem, drafts it, edits it with the user and publishes it to Confluence with follow-up tickets.
+The app declares a `rovo:mcp` module exposing six tools through the Atlassian MCP server at `https://mcp.atlassian.com/forge/e46b6ca8-0d11-48aa-a347-eb02017384f5`: `find-incidents`, `get-incident-context`, `draft-postmortem`, `list-confluence-spaces`, `publish-postmortem` and `create-follow-up-ticket`. They run with the calling user's permissions. Read tools use `GET`; the two tools that change data use `CREATE`. The repo includes an open-source `skills/postmortem-pilot/SKILL.md` that users add to third-party agents such as Claude Code. It defines the workflow (find → gather evidence → draft → review → publish), requires citations, keeps the language blameless and makes the agent confirm before any write. We tested all six tools from Claude Code on our dev site: it found incidents, read the evidence, drafted a postmortem, published a Confluence page and created a linked follow-up work item.
 
 ### Testing instructions for judges
 1. Install with the installation link on a site with **Jira and Confluence**. Connect Confluence when prompted and approve the scopes.
@@ -83,6 +88,6 @@ The app declares a `rovo:mcp` module exposing six tools through the Atlassian MC
 3. In the issue view, open **Postmortem Pilot** → **Generate postmortem draft** (about 20–60 s).
 4. Review the Draft, Timeline, Follow-ups and Open questions tabs. Optionally click **Edit text**.
 5. Choose a Confluence space → **Publish page & create N work items**. Open the page link; the new work items are linked to the incident.
-6. MCP: as a site admin, enable external AI tools for the app (Admin → Apps → Sites → site → Connected apps → Postmortem Pilot → Tools). Then `claude mcp add --transport http postmortem-pilot https://mcp.atlassian.com/forge/<APP_ID>`, `/mcp` to sign in, and ask *"Draft a postmortem for <KEY>"*.
+6. MCP: as a site admin, go to **admin.atlassian.com → your site → Connected apps → Postmortem Pilot → Tools** and turn on **Expose tools to MCP-compatible apps**. Then `claude mcp add --transport http postmortem-pilot https://mcp.atlassian.com/forge/e46b6ca8-0d11-48aa-a347-eb02017384f5`, `/mcp` to sign in, and ask *"Draft a postmortem for <KEY>"*.
 
 Linked pull requests appear when a development tool is connected to Jira. Without one, PR and commit links mentioned in comments are still used.
