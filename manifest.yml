@@ -1,0 +1,207 @@
+modules:
+  jira:issuePanel:
+    - key: postmortem-pilot-panel
+      resource: main
+      resolver:
+        function: resolver
+      render: native
+      title: Postmortem Pilot
+      icon: https://developer.atlassian.com/platform/forge/images/issue-panel-icon.svg
+
+  consumer:
+    - key: postmortem-draft-consumer
+      queue: postmortem-drafts
+      resolver:
+        function: draft-consumer
+        method: generate-draft
+
+  llm:
+    - key: postmortem-llm
+      model:
+        - claude
+
+  rovo:mcp:
+    - key: postmortem-pilot-mcp
+      name: Postmortem Pilot
+      tools:
+        - find-incidents
+        - get-incident-context
+        - draft-postmortem
+        - list-confluence-spaces
+        - publish-postmortem
+        - create-follow-up-ticket
+
+  action:
+    - key: find-incidents
+      name: Find incidents
+      function: mcp-find-incidents
+      actionVerb: GET
+      description: >-
+        Find Jira incident work items with a JQL query (default: labels incident, outage or
+        postmortem-needed). Shows whether each already has a published postmortem.
+      inputs:
+        jql:
+          title: JQL
+          type: string
+          required: false
+          description: Optional JQL, e.g. "project = OPS AND priority = Highest AND resolved >= -30d".
+        limit:
+          title: Limit
+          type: integer
+          required: false
+          description: Maximum number of incidents to return (1-50, default 10).
+
+    - key: get-incident-context
+      name: Get incident context
+      function: mcp-get-incident-context
+      actionVerb: GET
+      description: >-
+        Collect the evidence for a Jira incident - description, comments, status/priority history,
+        linked work items and linked pull requests (Teamwork Graph) - each tagged with an evidence id.
+      inputs:
+        issueKey:
+          title: Incident key
+          type: string
+          required: true
+          description: Jira work item key of the incident, e.g. OPS-42.
+
+    - key: draft-postmortem
+      name: Draft postmortem
+      function: mcp-draft-postmortem
+      actionVerb: GET
+      description: >-
+        Draft a blameless postmortem for a Jira incident with Forge LLM. Returns Markdown plus
+        structured JSON (timeline, impact, root cause, follow-ups, open questions) with citations.
+      inputs:
+        issueKey:
+          title: Incident key
+          type: string
+          required: true
+          description: Jira work item key of the incident, e.g. OPS-42.
+
+    - key: list-confluence-spaces
+      name: List Confluence spaces
+      function: mcp-list-confluence-spaces
+      actionVerb: GET
+      description: List Confluence spaces the user can see, to choose where a postmortem is published.
+      inputs:
+        query:
+          title: Filter
+          type: string
+          required: false
+          description: Optional text to filter spaces by name or key.
+
+    - key: publish-postmortem
+      name: Publish postmortem
+      function: mcp-publish-postmortem
+      actionVerb: CREATE
+      description: >-
+        Publish the postmortem for an incident as a Confluence page, optionally create its follow-up
+        Jira work items, and link the page back to the incident. Confirm with the user first.
+      inputs:
+        issueKey:
+          title: Incident key
+          type: string
+          required: true
+          description: Jira work item key of the incident, e.g. OPS-42.
+        spaceKey:
+          title: Confluence space key
+          type: string
+          required: true
+          description: Key of the Confluence space to publish in (see list-confluence-spaces).
+        draftJson:
+          title: Draft JSON
+          type: string
+          required: false
+          description: >-
+            Optional edited draft as a JSON string in the draft-postmortem schema. If omitted, the
+            user's latest draft is used (or a new one is generated).
+        createFollowUps:
+          title: Create follow-up work items
+          type: boolean
+          required: false
+          description: Also create every follow-up action as a Jira work item linked to the incident.
+        projectKey:
+          title: Follow-up project key
+          type: string
+          required: false
+          description: Project for follow-up work items. Defaults to the incident's project.
+
+    - key: create-follow-up-ticket
+      name: Create follow-up ticket
+      function: mcp-create-follow-up-ticket
+      actionVerb: CREATE
+      description: >-
+        Create one postmortem follow-up work item in Jira, labelled and linked to the incident.
+        Confirm the summary with the user first.
+      inputs:
+        issueKey:
+          title: Incident key
+          type: string
+          required: true
+          description: Jira work item key of the incident the action comes from.
+        summary:
+          title: Summary
+          type: string
+          required: true
+          description: Short imperative summary, e.g. "Add alert on payment queue depth".
+        description:
+          title: Description
+          type: string
+          required: false
+          description: What to do and why, linked to the cause it addresses.
+        priority:
+          title: Priority
+          type: string
+          required: false
+          description: One of Highest, High, Medium, Low (default Medium).
+        projectKey:
+          title: Project key
+          type: string
+          required: false
+          description: Project to create the work item in. Defaults to the incident's project.
+
+  function:
+    - key: resolver
+      handler: index.handler
+    - key: draft-consumer
+      handler: index.consumerHandler
+      timeoutSeconds: 300
+    - key: mcp-find-incidents
+      handler: index.findIncidents
+    - key: mcp-get-incident-context
+      handler: index.getIncidentContext
+    - key: mcp-draft-postmortem
+      handler: index.draftPostmortem
+    - key: mcp-list-confluence-spaces
+      handler: index.listConfluenceSpaces
+    - key: mcp-publish-postmortem
+      handler: index.publishPostmortemTool
+    - key: mcp-create-follow-up-ticket
+      handler: index.createFollowUpTicket
+
+resources:
+  - key: main
+    path: src/frontend/index.jsx
+
+permissions:
+  scopes:
+    - read:jira-work
+    - write:jira-work
+    - read:jira-user
+    - read:page:confluence
+    - write:page:confluence
+    - read:space:confluence
+    - storage:app
+    - read:graph:issue:jira
+    - read:graph:pull-request:external
+
+app:
+  runtime:
+    name: nodejs24.x
+  compatibility:
+    jira:
+      required: true
+    confluence:
+      required: false
+  id: ari:cloud:ecosystem::app/00000000-0000-0000-0000-000000000000
