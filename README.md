@@ -86,8 +86,10 @@ Jira issue panel (UI Kit)                   External AI agent (Claude, Cursor, R
 ### Seed a demo incident
 
 ```bash
-JIRA_SITE=https://your-site.atlassian.net JIRA_EMAIL=you@example.com JIRA_API_TOKEN=<token> node scripts/seed-demo.mjs OPS
+JIRA_SITE=https://your-site.atlassian.net JIRA_EMAIL=you@example.com JIRA_API_TOKEN=<token> node scripts/seed-demo.mjs OPS checkout
 ```
+
+The second argument picks the incident: `checkout` (502s after a deploy) or `search` (empty search results after an index migration).
 
 ## Develop
 

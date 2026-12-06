@@ -1,6 +1,6 @@
 # Demo video script: Postmortem Pilot (target 3:30, hard limit 5:00)
 
-**Setup before recording:** seed the demo incident (`scripts/seed-demo.mjs`), create a Confluence space named "Incident Reviews", set up Claude Code with the MCP server, and add a second resolved incident labelled `postmortem-needed` for the MCP part. Use 1080p, browser zoom 110%, and close notifications. No copyrighted music.
+**Setup before recording:** seed two fresh incidents with `scripts/seed-demo.mjs`: `checkout` for the panel part and `search` for the MCP part. Use the production install (no DEV badge, tool names without the `_development` suffix), set up Claude Code with the MCP server, and pick a Confluence space to publish in. Use 1080p, browser zoom 110%, and close notifications. No copyrighted music.
 
 | Time | Screen | Voice-over |
 |---|---|---|
