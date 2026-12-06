@@ -54,7 +54,7 @@ Postmortem Pilot reads an incident in Jira and drafts the postmortem for you.
 
 ### Accomplishments that we're proud of
 - The full loop from incident to postmortem page to tracked follow-ups to links back to the incident, in one click or one agent conversation.
-- Every sentence in the draft cites its evidence. On our demo incident, 29 of 29 statements cited evidence.
+- The model must cite evidence for each statement, and the panel shows how many do. In the demo video, 32 of 32 statements cite evidence.
 - The same workflow powers both the in-product UI and the MCP tools.
 
 ### What we learned
