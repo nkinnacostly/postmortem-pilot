@@ -213,3 +213,12 @@ app:
     confluence:
       required: false
   id: ari:cloud:ecosystem::app/e46b6ca8-0d11-48aa-a347-eb02017384f5
+  rovo:
+    tag: pmpilot
+    description: Drafts evidence-cited incident postmortems from Jira and publishes them to Confluence
+    keywords:
+      - postmortem
+      - incident
+      - rca
+      - confluence
+      - jira
