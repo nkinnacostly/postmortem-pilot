@@ -1,6 +1,6 @@
 # Devpost submission: Postmortem Pilot
 
-> Paste-ready text for codegeist2026.devpost.com. Items marked **[FILL]** need the real value after deployment and recording.
+> Paste-ready text for codegeist2026.devpost.com. All values are filled in; the installation link is kept out of this public repo.
 
 ## Project name
 Postmortem Pilot
@@ -13,7 +13,7 @@ Turn a Jira incident into a blameless, evidence-cited postmortem in Confluence p
 - **Bonus prize:** Best app with Atlassian MCP
 
 ## Links
-- Demo video (YouTube, public, <5 min): **[FILL]**
+- Demo video (YouTube, public, 2:44): https://youtu.be/oU5jjwAR7S0
 - Installation link: in the developer console → Distribution (Sharing with anyone). Kept out of this public repo; paste it from there.
 - Source code: https://github.com/nkinnacostly/postmortem-pilot
 
